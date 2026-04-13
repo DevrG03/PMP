@@ -1,23 +1,18 @@
 "use client";
 
-import { X, DollarSign, Users, Globe, MapPin } from "lucide-react";
+import { X, DollarSign, Globe } from "lucide-react";
 
-import { RoundCard } from "@/components/companies/RoundCard";
-import type { Company, Round } from "@/types";
+import type { Company } from "@/types";
 
 type CompanySlideOverProps = {
   isOpen: boolean;
   company: Company | null;
-  rounds: Round[];
-  roundsLoading: boolean;
   onClose: () => void;
 };
 
 export function CompanySlideOver({
   isOpen,
   company,
-  rounds,
-  roundsLoading,
   onClose
 }: CompanySlideOverProps) {
   if (!isOpen || !company) return null;
@@ -114,27 +109,6 @@ export function CompanySlideOver({
                 <p className="text-xs font-semibold uppercase text-slate-500">Minimum CGPA</p>
                 <p className="mt-1 text-sm text-slate-900">{company.minimum_cgpa}</p>
               </div>
-            </div>
-
-            {/* Rounds */}
-            <div className="p-6">
-              <h3 className="mb-4 font-semibold text-slate-900">Rounds</h3>
-
-              {roundsLoading ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-24 rounded-lg bg-slate-200 animate-pulse" />
-                  ))}
-                </div>
-              ) : rounds.length === 0 ? (
-                <p className="text-sm text-slate-500">No rounds scheduled</p>
-              ) : (
-                <div className="space-y-3">
-                  {rounds.map((round) => (
-                    <RoundCard key={round.round_id} round={round} company={company} />
-                  ))}
-                </div>
-              )}
             </div>
           </div>
         </div>

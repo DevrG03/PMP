@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { RoundCard } from "@/components/companies/RoundCard";
 import { UploadZone } from "@/components/upload/UploadZone";
+import { ROUND_TYPES } from "@/types/enums";
 
 type UploadPreviewData = {
   upload_id: string;
@@ -48,6 +49,24 @@ type ApiError = {
 
 type UploadType = "SHORTLIST" | "SELECTION";
 
+type ScheduleRoundFormState = {
+  round_number: string;
+  round_type: (typeof ROUND_TYPES)[number];
+  label: string;
+  scheduled_at: string;
+  venue_or_link: string;
+  is_final_round: boolean;
+};
+
+const DEFAULT_SCHEDULE_ROUND_FORM: ScheduleRoundFormState = {
+  round_number: "",
+  round_type: ROUND_TYPES[0],
+  label: "",
+  scheduled_at: "",
+  venue_or_link: "",
+  is_final_round: false
+};
+
 export default function CompanyDetailPage() {
   const queryClient = useQueryClient();
   const { season } = useActiveSeason();
@@ -62,6 +81,9 @@ export default function CompanyDetailPage() {
   const [isCommitting, setIsCommitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [scheduleForm, setScheduleForm] = useState<ScheduleRoundFormState>(DEFAULT_SCHEDULE_ROUND_FORM);
+  const [scheduleFeedback, setScheduleFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isSchedulingRound, setIsSchedulingRound] = useState(false);
 
   const company = companies.find((c) => c.company_id === companyId);
   const selectedRound = useMemo(
@@ -93,6 +115,73 @@ export default function CompanyDetailPage() {
     }
 
     return fallback;
+  }
+
+  const updateScheduleForm = <K extends keyof ScheduleRoundFormState>(field: K, value: ScheduleRoundFormState[K]) => {
+    setScheduleForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  async function handleScheduleRoundSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setScheduleFeedback(null);
+
+    const roundNumber = Number(scheduleForm.round_number);
+
+    if (!Number.isInteger(roundNumber) || roundNumber <= 0) {
+      setScheduleFeedback({
+        type: "error",
+        message: "Round number must be a positive integer."
+      });
+      return;
+    }
+
+    if (scheduleForm.label.trim().length === 0) {
+      setScheduleFeedback({
+        type: "error",
+        message: "Label is required."
+      });
+      return;
+    }
+
+    try {
+      setIsSchedulingRound(true);
+
+      const response = await fetch("/api/rounds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          season_id: season.id,
+          company_id: companyId,
+          round_number: roundNumber,
+          round_type: scheduleForm.round_type,
+          label: scheduleForm.label.trim(),
+          scheduled_at: scheduleForm.scheduled_at ? new Date(scheduleForm.scheduled_at).toISOString() : undefined,
+          venue_or_link: scheduleForm.venue_or_link.trim() || undefined,
+          is_final_round: scheduleForm.is_final_round
+        })
+      });
+
+      const payload = (await response.json().catch(() => null)) as ApiError | null;
+      if (!response.ok) {
+        throw new Error(toErrorMessage(payload, "Failed to schedule round"));
+      }
+
+      setScheduleForm(DEFAULT_SCHEDULE_ROUND_FORM);
+      setScheduleFeedback({
+        type: "success",
+        message: "Round scheduled successfully."
+      });
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.rounds(companyId) });
+    } catch (error) {
+      setScheduleFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to schedule round"
+      });
+    } finally {
+      setIsSchedulingRound(false);
+    }
   }
 
   async function handleFilesSelected(files: File[]) {
@@ -358,6 +447,109 @@ export default function CompanyDetailPage() {
 
       {/* Rounds */}
       <div>
+        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-6 space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">Schedule Round</h2>
+            <p className="mt-1 text-sm text-slate-600">Add a new round for this company.</p>
+          </div>
+
+          {scheduleFeedback ? (
+            <div
+              className={
+                scheduleFeedback.type === "success"
+                  ? "rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
+                  : "rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+              }
+            >
+              {scheduleFeedback.message}
+            </div>
+          ) : null}
+
+          <form onSubmit={handleScheduleRoundSubmit} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1">
+                <span className="text-sm font-medium text-slate-700">Round Number *</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={scheduleForm.round_number}
+                  onChange={(event) => updateScheduleForm("round_number", event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-sm font-medium text-slate-700">Round Type *</span>
+                <select
+                  required
+                  value={scheduleForm.round_type}
+                  onChange={(event) => updateScheduleForm("round_type", event.target.value as (typeof ROUND_TYPES)[number])}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                >
+                  {ROUND_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="text-sm font-medium text-slate-700">Label *</span>
+                <input
+                  type="text"
+                  required
+                  value={scheduleForm.label}
+                  onChange={(event) => updateScheduleForm("label", event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-sm font-medium text-slate-700">Scheduled At</span>
+                <input
+                  type="datetime-local"
+                  value={scheduleForm.scheduled_at}
+                  onChange={(event) => updateScheduleForm("scheduled_at", event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-sm font-medium text-slate-700">Venue or Link</span>
+                <input
+                  type="text"
+                  value={scheduleForm.venue_or_link}
+                  onChange={(event) => updateScheduleForm("venue_or_link", event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </label>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={scheduleForm.is_final_round}
+                onChange={(event) => updateScheduleForm("is_final_round", event.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+              />
+              Is final round
+            </label>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={isSchedulingRound}
+                className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSchedulingRound ? "Scheduling..." : "Schedule Round"}
+              </button>
+            </div>
+          </form>
+        </section>
+
         <h2 className="text-xl font-semibold text-slate-900 mb-4">Rounds</h2>
 
         {roundsLoading ? (

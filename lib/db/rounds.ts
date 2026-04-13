@@ -7,7 +7,64 @@ import type { Round } from "@/types";
 
 const roundsCol = adminDb.collection("rounds");
 
+function parseTimestampLike(value: unknown): Date | undefined {
+  if (!value) return undefined;
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value;
+  }
+
+  if (value instanceof Timestamp) {
+    const parsed = value.toDate();
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
+  if (typeof value === "object") {
+    const candidate = value as {
+      toDate?: () => Date;
+      seconds?: number;
+      nanoseconds?: number;
+      _seconds?: number;
+      _nanoseconds?: number;
+    };
+
+    if (typeof candidate.toDate === "function") {
+      const parsed = candidate.toDate();
+      return parsed instanceof Date && !Number.isNaN(parsed.getTime()) ? parsed : undefined;
+    }
+
+    const seconds =
+      typeof candidate.seconds === "number"
+        ? candidate.seconds
+        : typeof candidate._seconds === "number"
+          ? candidate._seconds
+          : undefined;
+
+    const nanoseconds =
+      typeof candidate.nanoseconds === "number"
+        ? candidate.nanoseconds
+        : typeof candidate._nanoseconds === "number"
+          ? candidate._nanoseconds
+          : 0;
+
+    if (typeof seconds === "number") {
+      const parsed = new Date(seconds * 1000 + Math.floor(nanoseconds / 1_000_000));
+      return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+    }
+  }
+
+  return undefined;
+}
+
 function toRound(id: string, data: FirebaseFirestore.DocumentData): Round {
+  const createdAt = parseTimestampLike(data.created_at) ?? new Date(0);
+  const updatedAt = parseTimestampLike(data.updated_at) ?? createdAt;
+
   return {
     round_id: data.round_id ?? id,
     company_id: data.company_id,
@@ -15,14 +72,14 @@ function toRound(id: string, data: FirebaseFirestore.DocumentData): Round {
     round_number: data.round_number,
     round_type: data.round_type,
     label: data.label,
-    scheduled_at: data.scheduled_at ? (data.scheduled_at as Timestamp).toDate() : undefined,
+    scheduled_at: parseTimestampLike(data.scheduled_at),
     venue_or_link: data.venue_or_link,
     status: data.status,
     is_final_round: Boolean(data.is_final_round),
     upload_id: data.upload_id,
     created_by: data.created_by,
-    created_at: (data.created_at as Timestamp).toDate(),
-    updated_at: (data.updated_at as Timestamp).toDate()
+    created_at: createdAt,
+    updated_at: updatedAt
   };
 }
 
@@ -33,8 +90,8 @@ export async function getRoundById(roundId: string): Promise<Round | null> {
 }
 
 export async function listRoundsByCompany(companyId: string): Promise<Round[]> {
-  const snapshot = await roundsCol.where("company_id", "==", companyId).orderBy("round_number", "asc").get();
-  return snapshot.docs.map((doc) => toRound(doc.id, doc.data()));
+  const snapshot = await roundsCol.where("company_id", "==", companyId).get();
+  return snapshot.docs.map((doc) => toRound(doc.id, doc.data())).sort((a, b) => a.round_number - b.round_number);
 }
 
 export async function createRound(input: {

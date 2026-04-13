@@ -7,6 +7,10 @@ import type { Company } from "@/types";
 
 const companiesCol = adminDb.collection("companies");
 
+function safeToDate(value: unknown): Date {
+  return value instanceof Timestamp ? value.toDate() : new Date();
+}
+
 function toCompany(id: string, data: FirebaseFirestore.DocumentData): Company {
   return {
     company_id: data.company_id ?? id,
@@ -24,8 +28,8 @@ function toCompany(id: string, data: FirebaseFirestore.DocumentData): Company {
     assigned_crs: data.assigned_crs ?? [],
     status: data.status,
     created_by: data.created_by,
-    created_at: (data.created_at as Timestamp).toDate(),
-    updated_at: (data.updated_at as Timestamp).toDate()
+    created_at: safeToDate(data.created_at),
+    updated_at: safeToDate(data.updated_at)
   };
 }
 

@@ -45,6 +45,7 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
   STUDENT_CREATED: "Student Created",
   STUDENT_EDITED: "Student Edited",
   COMPANY_CREATED: "Company Created",
+  COMPANY_EDITED: "Company Updated",
   ROUND_CREATED: "Round Created",
   UNRESOLVED_RESOLVED: "Unresolved ID Resolved",
   SEASON_ACTIVATED: "Season Activated",

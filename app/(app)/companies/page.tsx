@@ -1,11 +1,11 @@
 "use client";
 
 import { useActiveSeason } from "@/hooks/useActiveSeason";
-import { useCompanies, useRounds } from "@/hooks/useTrackSheet";
-import { CompanySlideOver } from "@/components/companies/CompanySlideOver";
+import { useCompanies } from "@/hooks/useTrackSheet";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
-import { Search, MapPin, DollarSign } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Search, MapPin, DollarSign, Pencil } from "lucide-react";
 
 import type { Company } from "@/types";
 
@@ -23,6 +23,8 @@ type CreateCompanyFormState = {
   assigned_crs: string;
   website: string;
 };
+
+type EditCompanyFormState = CreateCompanyFormState;
 
 const DEFAULT_CREATE_COMPANY_FORM: CreateCompanyFormState = {
   name: "",
@@ -43,21 +45,39 @@ function parseCsvField(value: string) {
     .filter(Boolean);
 }
 
+function toCompanyFormState(company: Company): EditCompanyFormState {
+  return {
+    name: company.name,
+    sector: company.sector,
+    offer_type: company.offer_type,
+    ctc_min_lpa: String(company.ctc_min_lpa),
+    ctc_max_lpa: company.ctc_max_lpa !== undefined ? String(company.ctc_max_lpa) : "",
+    minimum_cgpa: String(company.minimum_cgpa),
+    eligible_branches: company.eligible_branches.join(", "),
+    assigned_crs: company.assigned_crs.join(", "),
+    website: company.website ?? ""
+  };
+}
+
 export default function CompaniesPage() {
   const { season } = useActiveSeason();
   const { data: companies = [], isLoading } = useCompanies(season.id);
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [showCreatePanel, setShowCreatePanel] = useState(false);
   const [createForm, setCreateForm] = useState<CreateCompanyFormState>(DEFAULT_CREATE_COMPANY_FORM);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
-
-  const { data: rounds = [], isLoading: roundsLoading } = useRounds(selectedCompany?.company_id ?? "");
+  const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
+  const [showEditPanel, setShowEditPanel] = useState(false);
+  const [editForm, setEditForm] = useState<EditCompanyFormState>(DEFAULT_CREATE_COMPANY_FORM);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSuccess, setEditSuccess] = useState<string | null>(null);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
 
   const filteredCompanies = useMemo(() => {
     return companies.filter((company) => {
@@ -74,6 +94,18 @@ export default function CompaniesPage() {
 
   const updateCreateForm = (field: keyof CreateCompanyFormState, value: string) => {
     setCreateForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const updateEditForm = (field: keyof EditCompanyFormState, value: string) => {
+    setEditForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const openEditPanel = (company: Company) => {
+    setEditingCompanyId(company.company_id);
+    setEditForm(toCompanyFormState(company));
+    setShowEditPanel(true);
+    setEditError(null);
+    setEditSuccess(null);
   };
 
   const handleCreateSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -144,6 +176,78 @@ export default function CompaniesPage() {
     }
   };
 
+  const handleEditSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setEditError(null);
+    setEditSuccess(null);
+
+    if (!editingCompanyId) {
+      setEditError("Please select a company to edit.");
+      return;
+    }
+
+    const trimmedName = editForm.name.trim();
+    const trimmedSector = editForm.sector.trim();
+    const ctcMin = Number(editForm.ctc_min_lpa);
+    const ctcMax = editForm.ctc_max_lpa.trim() ? Number(editForm.ctc_max_lpa) : undefined;
+    const minimumCgpa = Number(editForm.minimum_cgpa);
+
+    if (!trimmedName || !trimmedSector || Number.isNaN(ctcMin) || Number.isNaN(minimumCgpa)) {
+      setEditError("Please fill all required fields with valid values.");
+      return;
+    }
+
+    if (minimumCgpa < 0 || minimumCgpa > 10) {
+      setEditError("Minimum CGPA must be between 0 and 10.");
+      return;
+    }
+
+    if (ctcMax !== undefined && Number.isNaN(ctcMax)) {
+      setEditError("Please enter a valid maximum CTC value.");
+      return;
+    }
+
+    setIsSubmittingEdit(true);
+
+    try {
+      const payload = {
+        company_id: editingCompanyId,
+        name: trimmedName,
+        sector: trimmedSector,
+        offer_type: editForm.offer_type,
+        ctc_min_lpa: ctcMin,
+        ...(ctcMax !== undefined ? { ctc_max_lpa: ctcMax } : {}),
+        minimum_cgpa: minimumCgpa,
+        eligible_branches: parseCsvField(editForm.eligible_branches),
+        assigned_crs: parseCsvField(editForm.assigned_crs),
+        ...(editForm.website.trim() ? { website: editForm.website.trim() } : {})
+      };
+
+      const response = await fetch("/api/companies", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        credentials: "include",
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        const errorBody = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(errorBody?.error?.message || "Unable to update company");
+      }
+
+      setEditSuccess("Company updated successfully.");
+      setShowEditPanel(false);
+      await queryClient.invalidateQueries({ queryKey: ["companies", season.id] });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to update company";
+      setEditError(message);
+    } finally {
+      setIsSubmittingEdit(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -171,6 +275,14 @@ export default function CompaniesPage() {
 
       {createError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{createError}</div>
+      ) : null}
+
+      {editSuccess ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{editSuccess}</div>
+      ) : null}
+
+      {editError ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{editError}</div>
       ) : null}
 
       {showCreatePanel ? (
@@ -300,6 +412,148 @@ export default function CompaniesPage() {
         </form>
       ) : null}
 
+      {showEditPanel ? (
+        <form
+          data-testid="companies-edit-form"
+          onSubmit={handleEditSubmit}
+          className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-slate-900">Edit Company</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setShowEditPanel(false);
+                setEditingCompanyId(null);
+                setEditError(null);
+              }}
+              className="text-sm font-medium text-slate-600 hover:text-slate-900"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">Name *</span>
+              <input
+                type="text"
+                required
+                value={editForm.name}
+                onChange={(e) => updateEditForm("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">Sector *</span>
+              <input
+                type="text"
+                required
+                value={editForm.sector}
+                onChange={(e) => updateEditForm("sector", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">Offer Type</span>
+              <select
+                value={editForm.offer_type}
+                onChange={(e) => updateEditForm("offer_type", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              >
+                {OFFER_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">Minimum CGPA * (0-10)</span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                step="0.01"
+                required
+                value={editForm.minimum_cgpa}
+                onChange={(e) => updateEditForm("minimum_cgpa", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">CTC Min (LPA) *</span>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                value={editForm.ctc_min_lpa}
+                onChange={(e) => updateEditForm("ctc_min_lpa", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">CTC Max (LPA)</span>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={editForm.ctc_max_lpa}
+                onChange={(e) => updateEditForm("ctc_max_lpa", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-sm font-medium text-slate-700">Eligible Branches (comma-separated)</span>
+              <input
+                type="text"
+                value={editForm.eligible_branches}
+                onChange={(e) => updateEditForm("eligible_branches", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-sm font-medium text-slate-700">Assigned CR UIDs (comma-separated)</span>
+              <input
+                type="text"
+                value={editForm.assigned_crs}
+                onChange={(e) => updateEditForm("assigned_crs", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-sm font-medium text-slate-700">Website</span>
+              <input
+                type="url"
+                value={editForm.website}
+                onChange={(e) => updateEditForm("website", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              />
+            </label>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              data-testid="companies-edit-submit"
+              disabled={isSubmittingEdit}
+              className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSubmittingEdit ? "Saving..." : "Save Changes"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+
       {/* Filters */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -341,22 +595,44 @@ export default function CompaniesPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredCompanies.map((company) => (
-            <button
+            <div
               key={company.company_id}
-              onClick={() => setSelectedCompany(company)}
+              onClick={() => router.push(`/companies/${company.company_id}`)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  router.push(`/companies/${company.company_id}`);
+                }
+              }}
+              role="button"
+              tabIndex={0}
               className="rounded-lg border border-slate-200 bg-white p-5 text-left hover:border-brand hover:shadow-lg transition-all"
             >
               <div className="flex items-start justify-between mb-3">
                 <h3 className="font-semibold text-slate-900 flex-1">{company.name}</h3>
-                <span
-                  className={`flex-shrink-0 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    company.status === "ACTIVE"
-                      ? "bg-green-100 text-green-800"
-                      : "bg-slate-100 text-slate-800"
-                  }`}
-                >
-                  {company.status}
-                </span>
+                <div className="ml-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openEditPanel(company);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
+
+                  <span
+                    className={`flex-shrink-0 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      company.status === "ACTIVE"
+                        ? "bg-green-100 text-green-800"
+                        : "bg-slate-100 text-slate-800"
+                    }`}
+                  >
+                    {company.status}
+                  </span>
+                </div>
               </div>
 
               <p className="text-sm text-slate-600">{company.sector}</p>
@@ -374,18 +650,10 @@ export default function CompaniesPage() {
               </div>
 
               <p className="mt-3 text-xs text-brand font-medium">View Details →</p>
-            </button>
+            </div>
           ))}
         </div>
       )}
-
-      <CompanySlideOver
-        isOpen={!!selectedCompany}
-        company={selectedCompany}
-        rounds={rounds}
-        roundsLoading={roundsLoading}
-        onClose={() => setSelectedCompany(null)}
-      />
     </div>
   );
 }
