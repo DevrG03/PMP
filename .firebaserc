@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "spc-tool-test",
+    "test": "spc-tool-test"
+  },
+  "targets": {},
+  "etags": {}
+}

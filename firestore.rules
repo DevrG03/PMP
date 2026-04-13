@@ -1,0 +1,85 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isSignedIn() ? request.auth.token.role : null;
+    }
+
+    function isConvener() {
+      return role() == 'CONVENER';
+    }
+
+    function isDeputyOrAbove() {
+      return role() in ['CONVENER', 'DEPUTY_CONVENER'];
+    }
+
+    function isAssignmentOrAbove() {
+      return role() in ['CONVENER', 'DEPUTY_CONVENER', 'ASSIGNMENT_TEAM'];
+    }
+
+    function isCrOrAbove() {
+      return role() in ['CONVENER', 'DEPUTY_CONVENER', 'ASSIGNMENT_TEAM', 'CR'];
+    }
+
+    function assignedCr(companyId) {
+      return isCrOrAbove()
+        && request.auth.uid in get(/databases/$(database)/documents/companies/$(companyId)).data.assigned_crs;
+    }
+
+    match /seasons/{seasonId} {
+      allow read: if isSignedIn();
+      allow create: if isConvener();
+      allow update: if isConvener();
+      allow delete: if false;
+    }
+
+    match /students/{studentId} {
+      allow read: if isSignedIn();
+      allow create: if isAssignmentOrAbove();
+      allow update: if isDeputyOrAbove();
+      allow delete: if false;
+    }
+
+    match /companies/{companyId} {
+      allow read: if isAssignmentOrAbove() || assignedCr(companyId) || role() == 'GENERAL';
+      allow create, update: if isAssignmentOrAbove();
+      allow delete: if isConvener();
+    }
+
+    match /rounds/{roundId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAssignmentOrAbove();
+      allow delete: if isConvener();
+    }
+
+    match /applications/{appId} {
+      allow read: if isSignedIn();
+      allow write: if isCrOrAbove();
+      allow delete: if false;
+    }
+
+    match /csv_uploads/{uploadId} {
+      allow read: if isSignedIn();
+      allow create, update: if isCrOrAbove();
+      allow delete: if false;
+    }
+
+    match /unresolved_ids/{unresolvedId} {
+      allow read: if isCrOrAbove();
+      allow create: if isCrOrAbove();
+      allow update: if isDeputyOrAbove();
+      allow delete: if false;
+    }
+
+    match /activity_log/{logId} {
+      allow read: if isConvener();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
+  }
+}
