@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withAuth, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { createActivityLog } from "@/lib/db/activity-log";
 import { createRound, listRoundsByCompany } from "@/lib/db/rounds";
-
-const requireRoundEditor = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]);
 
 const createRoundSchema = z.object({
   company_id: z.string().min(1),
@@ -45,7 +43,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireRoundEditor(request);
+    const auth = await withAuth(request);
     const payload = createRoundSchema.parse(await request.json());
 
     const created = await createRound({

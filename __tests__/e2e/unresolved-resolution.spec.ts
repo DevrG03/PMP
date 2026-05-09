@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test.describe("Unresolved Resolution Security Smoke", () => {
   test("rejects unauthenticated unresolved list access", async ({ request }) => {
     const response = await request.get("/api/unresolved-ids?season_id=season-test");

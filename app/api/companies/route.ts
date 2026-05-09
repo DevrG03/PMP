@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withAuth, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { createActivityLog } from "@/lib/db/activity-log";
 import {
   createCompany,
@@ -10,8 +10,6 @@ import {
   listCompaniesForCr,
   updateCompany
 } from "@/lib/db/companies";
-
-const requireCompanyEditor = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const createCompanySchema = z.object({
   season_id: z.string().min(1),
@@ -71,7 +69,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireCompanyEditor(request);
+    const auth = await withAuth(request);
     const payload = createCompanySchema.parse(await request.json());
 
     const created = await createCompany({
@@ -122,8 +120,9 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const auth = await requireCompanyEditor(request);
-    const payload = updateCompanySchema.parse(await request.json());
+    const auth = await withAuth(request);
+    const raw = await request.json();
+    const payload = updateCompanySchema.parse(raw);
 
     const existing = await getCompanyById(payload.company_id);
     if (!existing) {

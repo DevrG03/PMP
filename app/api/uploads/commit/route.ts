@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { commitUploadPreview } from "@/lib/csv/upload-processor";
-
-const requireCommitter = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const commitSchema = z.object({
   upload_id: z.string().min(1)
@@ -12,7 +10,7 @@ const commitSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireCommitter(request);
+    const auth = await withAuth(request);
     const payload = commitSchema.parse(await request.json());
 
     const committed = await commitUploadPreview({

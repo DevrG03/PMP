@@ -2,6 +2,7 @@ export const ROLES = [
   "CONVENER",
   "DEPUTY_CONVENER",
   "ASSIGNMENT_TEAM",
+  "COMPANY_MANAGER",
   "CR",
   "GENERAL"
 ] as const;
@@ -12,6 +13,16 @@ export type AuthContext = {
   uid: string;
   role: Role;
   email: string;
+  name?: string;
+};
+
+export type User = {
+  uid: string;
+  email: string;
+  role: Role;
+  name?: string;
+  created_at: Date;
+  updated_at: Date;
 };
 
 export type ApiErrorShape = {

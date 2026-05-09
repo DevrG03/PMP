@@ -75,7 +75,10 @@ export const ACTIVITY_ACTION_TYPES = [
   "SEASON_ACTIVATED",
   "SEASON_CONCLUDED",
   "ACCOUNT_CREATED",
-  "ACCOUNT_DELETED"
+  "ACCOUNT_DELETED",
+  "USER_NAME_UPDATED",
+  "CR_ASSIGNED",
+  "CR_UNASSIGNED"
 ] as const;
 export type ActivityActionType = (typeof ACTIVITY_ACTION_TYPES)[number];
 

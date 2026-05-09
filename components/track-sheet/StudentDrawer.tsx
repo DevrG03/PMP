@@ -35,7 +35,6 @@ export function StudentDrawer({
   student,
   onClose,
   onStatusChange,
-  currentUserRole,
   onApplyDisciplinary,
   isApplyingDisciplinary = false
 }: StudentDrawerProps) {
@@ -45,12 +44,6 @@ export function StudentDrawer({
   const [applyError, setApplyError] = useState<string | null>(null);
 
   if (!isOpen || !student) return null;
-
-  const normalizedRole = (currentUserRole ?? "").toUpperCase();
-  const canApplyDisciplinary =
-    normalizedRole === "CONVENER" ||
-    normalizedRole === "DEPUTY" ||
-    normalizedRole === "DEPUTY_CONVENER";
 
   const disciplinaryHistory = [...(student.disciplinary_actions ?? [])].sort((a, b) => {
     const aTime = new Date(a.created_at).getTime();
@@ -251,7 +244,7 @@ export function StudentDrawer({
                 )}
               </div>
 
-              {canApplyDisciplinary && onApplyDisciplinary ? (
+              {onApplyDisciplinary ? (
                 <form className="mt-4 space-y-3" onSubmit={handleApplyDisciplinary}>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Apply Punishment

@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { AlertTriangle, Building2, CalendarDays, ClipboardList, Download, Home, ShieldCheck, UserRound } from "lucide-react";
 
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import type { Role } from "@/types/auth";
 
 type SidebarProps = {
   isOpen: boolean;
@@ -18,57 +16,48 @@ type NavItem = {
   href: string;
   label: string;
   icon: typeof Home;
-  roles: Role[];
 };
 
 const NAV_ITEMS: NavItem[] = [
   {
     href: "/dashboard",
     label: "Dashboard",
-    icon: Home,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR", "GENERAL"]
+    icon: Home
   },
   {
     href: "/track-sheet",
     label: "Track Sheet",
-    icon: ClipboardList,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR", "GENERAL"]
+    icon: ClipboardList
   },
   {
     href: "/students",
     label: "Students",
-    icon: UserRound,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]
+    icon: UserRound
   },
   {
     href: "/students/unresolved",
     label: "Unresolved IDs",
-    icon: AlertTriangle,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]
+    icon: AlertTriangle
   },
   {
     href: "/companies",
     label: "Companies",
-    icon: Building2,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]
+    icon: Building2
   },
   {
     href: "/exports",
     label: "Exports",
-    icon: Download,
-    roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]
+    icon: Download
   },
   {
     href: "/settings/activity-log",
     label: "Activity Log",
-    icon: ShieldCheck,
-    roles: ["CONVENER", "DEPUTY_CONVENER"]
+    icon: ShieldCheck
   },
   {
     href: "/settings/accounts",
     label: "SPC Accounts",
-    icon: ShieldCheck,
-    roles: ["CONVENER"]
+    icon: ShieldCheck
   }
 ];
 
@@ -77,7 +66,6 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { season } = useActiveSeason();
 
   const role = user?.role ?? "GENERAL";
-  const allowedItems = useMemo(() => NAV_ITEMS.filter((item) => item.roles.includes(role)), [role]);
 
   return (
     <>
@@ -107,7 +95,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         </div>
 
         <nav aria-label="Primary navigation" className="space-y-1">
-          {allowedItems.map((item) => {
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
 
             return (

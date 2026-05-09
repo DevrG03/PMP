@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { buildUploadPreview } from "@/lib/csv/upload-processor";
 import { createActivityLog } from "@/lib/db/activity-log";
-
-const requireUploader = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]);
 
 const previewSchema = z.object({
   season_id: z.string().min(1),
@@ -20,7 +18,7 @@ const previewSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireUploader(request);
+    const auth = await withAuth(request);
     const payload = previewSchema.parse(await request.json());
 
     const preview = await buildUploadPreview({

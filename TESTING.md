@@ -239,7 +239,7 @@ Unresolved List → Search Correct Student → Map Wrong→Correct →
 
 **Role-Based Access:**
 - All users can resolve IDs
-- Only CONVENER+ can skip unresolved rows
+- CONVENER and DEPUTY_CONVENER can perform the same admin and unresolved-skip actions where applicable
 
 ---
 

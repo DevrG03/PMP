@@ -2,6 +2,8 @@
 
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useCompanies } from "@/hooks/useTrackSheet";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { COMPANY_STATUSES } from "@/types/enums";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -26,7 +28,7 @@ type CreateCompanyFormState = {
 
 type EditCompanyFormState = CreateCompanyFormState;
 
-const DEFAULT_CREATE_COMPANY_FORM: CreateCompanyFormState = {
+const DEFAULT_CREATE_COMPANY_FORM: CreateCompanyFormState & { status: (typeof COMPANY_STATUSES)[number] } = {
   name: "",
   sector: "",
   offer_type: "J",
@@ -36,6 +38,8 @@ const DEFAULT_CREATE_COMPANY_FORM: CreateCompanyFormState = {
   eligible_branches: "",
   assigned_crs: "",
   website: ""
+  ,
+  status: "ACTIVE"
 };
 
 function parseCsvField(value: string) {
@@ -45,7 +49,7 @@ function parseCsvField(value: string) {
     .filter(Boolean);
 }
 
-function toCompanyFormState(company: Company): EditCompanyFormState {
+function toCompanyFormState(company: Company): EditCompanyFormState & { status: (typeof COMPANY_STATUSES)[number] } {
   return {
     name: company.name,
     sector: company.sector,
@@ -56,6 +60,8 @@ function toCompanyFormState(company: Company): EditCompanyFormState {
     eligible_branches: company.eligible_branches.join(", "),
     assigned_crs: company.assigned_crs.join(", "),
     website: company.website ?? ""
+    ,
+    status: company.status
   };
 }
 
@@ -64,6 +70,8 @@ export default function CompaniesPage() {
   const { data: companies = [], isLoading } = useCompanies(season.id);
   const queryClient = useQueryClient();
   const router = useRouter();
+  const { user } = useCurrentUser();
+  const canManageCompanies = ["CONVENER", "DEPUTY_CONVENER", "COMPANY_MANAGER"].includes(user?.role ?? "");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
@@ -220,7 +228,8 @@ export default function CompaniesPage() {
         minimum_cgpa: minimumCgpa,
         eligible_branches: parseCsvField(editForm.eligible_branches),
         assigned_crs: parseCsvField(editForm.assigned_crs),
-        ...(editForm.website.trim() ? { website: editForm.website.trim() } : {})
+        ...(editForm.website.trim() ? { website: editForm.website.trim() } : {}),
+        status: (editForm as any).status
       };
 
       const response = await fetch("/api/companies", {
@@ -255,18 +264,20 @@ export default function CompaniesPage() {
           <h1 className="text-3xl font-bold text-slate-900">Companies</h1>
           <p className="mt-1 text-slate-600">Browse and manage participating companies</p>
         </div>
-        <button
-          type="button"
-          data-testid="companies-add-btn"
-          onClick={() => {
-            setShowCreatePanel((prev) => !prev);
-            setCreateError(null);
-            setCreateSuccess(null);
-          }}
-          className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2"
-        >
-          Add Company
-        </button>
+        {canManageCompanies && (
+          <button
+            type="button"
+            data-testid="companies-add-btn"
+            onClick={() => {
+              setShowCreatePanel((prev) => !prev);
+              setCreateError(null);
+              setCreateSuccess(null);
+            }}
+            className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2"
+          >
+            Add Company
+          </button>
+        )}
       </div>
 
       {createSuccess ? (
@@ -285,7 +296,7 @@ export default function CompaniesPage() {
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{editError}</div>
       ) : null}
 
-      {showCreatePanel ? (
+      {canManageCompanies && showCreatePanel ? (
         <form
           data-testid="companies-create-form"
           onSubmit={handleCreateSubmit}
@@ -412,7 +423,7 @@ export default function CompaniesPage() {
         </form>
       ) : null}
 
-      {showEditPanel ? (
+      {canManageCompanies && showEditPanel ? (
         <form
           data-testid="companies-edit-form"
           onSubmit={handleEditSubmit}
@@ -539,6 +550,21 @@ export default function CompaniesPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
               />
             </label>
+
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">Status</span>
+              <select
+                value={(editForm as any).status}
+                onChange={(e) => updateEditForm("status" as any, e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-brand focus:ring-1 focus:ring-brand"
+              >
+                {COMPANY_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="flex justify-end">
@@ -581,6 +607,12 @@ export default function CompaniesPage() {
         </select>
       </div>
 
+      {!canManageCompanies && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+          Read-only access: company creation and editing are restricted to Convener, Deputy Convener, and Company Manager users.
+        </div>
+      )}
+
       {/* Companies Grid */}
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -611,17 +643,19 @@ export default function CompaniesPage() {
               <div className="flex items-start justify-between mb-3">
                 <h3 className="font-semibold text-slate-900 flex-1">{company.name}</h3>
                 <div className="ml-2 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openEditPanel(company);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </button>
+                  {canManageCompanies && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openEditPanel(company);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                  )}
 
                   <span
                     className={`flex-shrink-0 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${

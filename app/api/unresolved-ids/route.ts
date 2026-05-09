@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withAuth, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { createActivityLog } from "@/lib/db/activity-log";
 import { adminDb } from "@/lib/firebase/admin";
 import { listPendingUnresolvedBySeason, resolveUnresolvedId } from "@/lib/db/uploads";
-
-const requireResolver = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const resolveSchema = z.object({
   unresolved_id: z.string().min(1),
@@ -42,7 +40,7 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const auth = await requireResolver(request);
+    const auth = await withAuth(request);
     const payload = resolveSchema.parse(await request.json());
 
     const unresolvedSnap = await adminDb.collection("unresolved_ids").doc(payload.unresolved_id).get();

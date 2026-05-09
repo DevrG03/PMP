@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { cancelUploadPreview } from "@/lib/csv/upload-processor";
 import { createActivityLog } from "@/lib/db/activity-log";
 import { adminDb } from "@/lib/firebase/admin";
-
-const requireCanceller = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const cancelSchema = z.object({
   upload_id: z.string().min(1)
@@ -14,7 +12,7 @@ const cancelSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireCanceller(request);
+    const auth = await withAuth(request);
     const payload = cancelSchema.parse(await request.json());
 
     const uploadSnap = await adminDb.collection("csv_uploads").doc(payload.upload_id).get();

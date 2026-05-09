@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { resolveByMapping } from "@/lib/db/unresolved-resolution";
-
-const requireResolver = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const mapSchema = z.object({
   target_student_id: z.string().min(1)
@@ -18,7 +16,7 @@ type RouteParams = {
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requireResolver(request);
+    const auth = await withAuth(request);
     const payload = mapSchema.parse(await request.json());
 
     const resolved = await resolveByMapping({

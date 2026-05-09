@@ -4,10 +4,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { adminDb } from "@/lib/firebase/admin";
-
-const requireDisciplinaryEditor = withRole(["CONVENER", "DEPUTY_CONVENER"]);
 
 const applyDisciplinarySchema = z.object({
   severity: z.enum(["LOW", "MEDIUM", "HIGH"]),
@@ -29,7 +27,7 @@ const DEFAULT_BAN_BY_SEVERITY: Record<"LOW" | "MEDIUM" | "HIGH", number> = {
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requireDisciplinaryEditor(request);
+    const auth = await withAuth(request);
     const payload = applyDisciplinarySchema.parse(await request.json());
 
     const studentsCol = adminDb.collection("students");

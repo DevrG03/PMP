@@ -2,15 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { queryKeys, useCompanies, useRounds } from "@/hooks/useTrackSheet";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, DollarSign, Globe, MapPin } from "lucide-react";
+import { ChevronLeft, DollarSign, Globe, MapPin, X, AlertCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { RoundCard } from "@/components/companies/RoundCard";
 import { UploadZone } from "@/components/upload/UploadZone";
 import { ROUND_TYPES } from "@/types/enums";
+import type { User } from "@/types/auth";
 
 type UploadPreviewData = {
   upload_id: string;
@@ -70,6 +72,7 @@ const DEFAULT_SCHEDULE_ROUND_FORM: ScheduleRoundFormState = {
 export default function CompanyDetailPage() {
   const queryClient = useQueryClient();
   const { season } = useActiveSeason();
+  const { user } = useCurrentUser();
   const params = useParams();
   const companyId = params.companyId as string;
 
@@ -84,6 +87,13 @@ export default function CompanyDetailPage() {
   const [scheduleForm, setScheduleForm] = useState<ScheduleRoundFormState>(DEFAULT_SCHEDULE_ROUND_FORM);
   const [scheduleFeedback, setScheduleFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isSchedulingRound, setIsSchedulingRound] = useState(false);
+  const [crUidInput, setCrUidInput] = useState("");
+  const [crFeedback, setCrFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isAddingCr, setIsAddingCr] = useState(false);
+  const [removingCrUid, setRemovingCrUid] = useState<string | null>(null);
+  const [usersList, setUsersList] = useState<User[]>([]);
+  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
 
   const company = companies.find((c) => c.company_id === companyId);
   const selectedRound = useMemo(
@@ -103,6 +113,54 @@ export default function CompanyDetailPage() {
       setSelectedRoundId(rounds[0].round_id);
     }
   }, [rounds, selectedRoundId]);
+
+  // Fetch users list for CR assignment
+  useEffect(() => {
+    const fetchUsers = async () => {
+      setIsLoadingUsers(true);
+      setUsersError(null);
+
+      try {
+        const response = await fetch("/api/settings/users", {
+          method: "GET",
+          credentials: "include"
+        });
+
+        const payload = (await response.json()) as { success?: boolean; data?: User[] } & ApiError;
+
+        if (!response.ok || !payload.success || !payload.data) {
+          throw new Error(toErrorMessage(payload, "Failed to fetch users"));
+        }
+
+        setUsersList(payload.data);
+      } catch (error) {
+        setUsersError(error instanceof Error ? error.message : "Failed to fetch users");
+      } finally {
+        setIsLoadingUsers(false);
+      }
+    };
+
+    if (user?.role === "ASSIGNMENT_TEAM") {
+      fetchUsers();
+    }
+  }, [user?.role]);
+
+  // Helper function to get user display name
+  const getUserDisplay = (uid: string): string => {
+    const user = usersList.find((u) => u.uid === uid);
+    if (user?.name) {
+      return `${user.name} (${uid})`;
+    }
+    return uid;
+  };
+
+  // Get available users for assignment (excluding already assigned)
+  const availableUsers = useMemo(() => {
+    if (!company) return [];
+    return usersList.filter(
+      (u) => !company.assigned_crs.includes(u.uid)
+    );
+  }, [usersList, company]);
 
   function toErrorMessage(payload: unknown, fallback: string) {
     if (
@@ -330,6 +388,94 @@ export default function CompanyDetailPage() {
     }
   }
 
+  async function handleAddCr(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCrFeedback(null);
+
+    if (!crUidInput.trim()) {
+      setCrFeedback({
+        type: "error",
+        message: "Please select a user"
+      });
+      return;
+    }
+
+    try {
+      setIsAddingCr(true);
+
+      const response = await fetch(`/api/companies/${companyId}/assign-cr`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          company_id: companyId,
+          cr_uid: crUidInput.trim(),
+          action: "ADD"
+        })
+      });
+
+      const payload = (await response.json()) as { success?: boolean; message?: string } & ApiError;
+
+      if (!response.ok || !payload.success) {
+        throw new Error(toErrorMessage(payload, "Failed to assign CR"));
+      }
+
+      setCrUidInput("");
+      setCrFeedback({
+        type: "success",
+        message: payload.message || "CR assigned successfully"
+      });
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.companies(season.id) });
+    } catch (error) {
+      setCrFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to assign CR"
+      });
+    } finally {
+      setIsAddingCr(false);
+    }
+  }
+
+  async function handleRemoveCr(crUid: string) {
+    setCrFeedback(null);
+
+    try {
+      setRemovingCrUid(crUid);
+
+      const response = await fetch(`/api/companies/${companyId}/assign-cr`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          company_id: companyId,
+          cr_uid: crUid,
+          action: "REMOVE"
+        })
+      });
+
+      const payload = (await response.json()) as { success?: boolean; message?: string } & ApiError;
+
+      if (!response.ok || !payload.success) {
+        throw new Error(toErrorMessage(payload, "Failed to remove CR"));
+      }
+
+      setCrFeedback({
+        type: "success",
+        message: payload.message || "CR removed successfully"
+      });
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.companies(season.id) });
+    } catch (error) {
+      setCrFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to remove CR"
+      });
+    } finally {
+      setRemovingCrUid(null);
+    }
+  }
+
   const isBusy = isPreviewing || isCommitting || isCancelling;
 
   if (companiesLoading) {
@@ -444,6 +590,102 @@ export default function CompanyDetailPage() {
           )}
         </div>
       </div>
+
+      {/* CR Assignment Section - Only for ASSIGNMENT_TEAM when company is ACTIVE */}
+      {user?.role === "ASSIGNMENT_TEAM" && company.status === "ACTIVE" && (
+        <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">Company Representatives</h2>
+            <p className="mt-1 text-sm text-slate-600">Manage the team members assigned to this company.</p>
+          </div>
+
+          {crFeedback && (
+            <div
+              className={
+                crFeedback.type === "success"
+                  ? "rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
+                  : "rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+              }
+            >
+              {crFeedback.message}
+            </div>
+          )}
+
+          {/* Users loading error */}
+          {usersError && !isLoadingUsers && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex items-start gap-3">
+              <AlertCircle className="h-5 w-5 text-amber-800 flex-shrink-0 mt-0.5" />
+              <div className="text-sm text-amber-800">
+                <p className="font-medium">Could not load users list</p>
+                <p className="mt-1">{usersError}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Assigned CRs List */}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-slate-900">Assigned CRs</h3>
+            {company.assigned_crs && company.assigned_crs.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {company.assigned_crs.map((crUid) => (
+                  <div
+                    key={crUid}
+                    className="inline-flex items-center gap-2 rounded-full bg-brand/10 px-3 py-1 text-sm font-medium text-brand border border-brand/20"
+                  >
+                    {getUserDisplay(crUid)}
+                    <button
+                      onClick={() => handleRemoveCr(crUid)}
+                      disabled={removingCrUid === crUid}
+                      className="ml-1 -mr-1 inline-flex text-brand hover:text-brand/80 disabled:opacity-60 disabled:cursor-not-allowed"
+                      title="Remove CR"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500 italic">No CRs assigned</p>
+            )}
+          </div>
+
+          {/* Add CR Form */}
+          <form onSubmit={handleAddCr} className="space-y-3 border-t border-slate-200 pt-4">
+            <label className="space-y-1">
+              <span className="text-sm font-medium text-slate-700">
+                {isLoadingUsers ? "Loading users..." : "Add CR by Name"}
+              </span>
+              <select
+                value={crUidInput}
+                onChange={(e) => setCrUidInput(e.target.value)}
+                disabled={isAddingCr || isLoadingUsers || availableUsers.length === 0}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50 disabled:text-slate-500"
+              >
+                <option value="">
+                  {isLoadingUsers
+                    ? "Loading users..."
+                    : availableUsers.length === 0
+                      ? "No users available"
+                      : "Select a user..."}
+                </option>
+                {availableUsers.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.name ? `${u.name} (${u.uid})` : u.uid}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="submit"
+              disabled={isAddingCr || isLoadingUsers || !crUidInput.trim()}
+              className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isAddingCr ? "Assigning..." : "Assign CR"}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Rounds */}
       <div>

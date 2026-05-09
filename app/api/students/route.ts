@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withAuth, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { createActivityLog } from "@/lib/db/activity-log";
 import { createStudent, listStudentsBySeason } from "@/lib/db/students";
-
-const requireStudentEditor = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const createStudentSchema = z.object({
   student_id: z.string().min(1),
@@ -44,7 +42,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireStudentEditor(request);
+    const auth = await withAuth(request);
     const payload = createStudentSchema.parse(await request.json());
 
     const created = await createStudent(payload);

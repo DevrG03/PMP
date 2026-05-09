@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test.describe("Master Upload Security Smoke", () => {
   test("rejects unauthenticated master upload requests", async ({ request }) => {
     const response = await request.post("/api/uploads/master", {

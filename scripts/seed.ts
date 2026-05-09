@@ -7,7 +7,7 @@ import { adminAuth, adminDb } from "@/lib/firebase/admin";
 type SeedUser = {
   uid: string;
   email: string;
-  role: "CONVENER" | "DEPUTY_CONVENER" | "ASSIGNMENT_TEAM" | "CR" | "GENERAL";
+  role: "CONVENER" | "DEPUTY_CONVENER" | "ASSIGNMENT_TEAM" | "CR" | "GENERAL" | "COMPANY_MANAGER";
 };
 
 const seedUsers: SeedUser[] = [
@@ -15,6 +15,7 @@ const seedUsers: SeedUser[] = [
   { uid: "seed-deputy", email: "deputy@example.com", role: "DEPUTY_CONVENER" },
   { uid: "seed-assignment", email: "assignment@example.com", role: "ASSIGNMENT_TEAM" },
   { uid: "seed-cr", email: "cr@example.com", role: "CR" }
+  , { uid: "seed-company-manager", email: "company-manager@example.com", role: "COMPANY_MANAGER" }
 ];
 
 async function ensureUserClaims(users: SeedUser[]): Promise<void> {

@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { adminDb } from "@/lib/firebase/admin";
-
-const requireStatusEditor = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const updateStatusSchema = z.object({
   status: z.enum(["UNPLACED", "REGISTERED", "SHORTLISTED", "SELECTED", "PLACED", "REJECTED", "OUT_OF_DRIVE", "OPTED_OUT"]),
@@ -29,7 +27,7 @@ type RouteParams = {
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requireStatusEditor(request);
+    const auth = await withAuth(request);
     const payload = updateStatusSchema.parse(await request.json());
 
     const studentsCol = adminDb.collection("students");

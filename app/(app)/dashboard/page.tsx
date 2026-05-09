@@ -92,34 +92,27 @@ export default function DashboardPage() {
       title: "Track Sheet",
       description: "View and manage student placements",
       href: "/track-sheet",
-      icon: BarChart3,
-      roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]
+      icon: BarChart3
     },
     {
       title: "Students",
       description: "Manage student records",
       href: "/students",
-      icon: Users,
-      roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]
+      icon: Users
     },
     {
       title: "Companies",
       description: "Manage company information",
       href: "/companies",
-      icon: Building2,
-      roles: ["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM", "CR"]
+      icon: Building2
     },
     {
       title: "Exports",
       description: "Export data to CSV",
       href: "/exports",
-      icon: FileUp,
-      roles: ["CONVENER", "DEPUTY_CONVENER"]
+      icon: FileUp
     }
   ];
-
-  const userRole = user?.role ?? "GENERAL";
-  const visibleCards = navigateCards.filter((card) => card.roles.includes(userRole));
 
   return (
     <div className="space-y-8">
@@ -168,7 +161,7 @@ export default function DashboardPage() {
       <div>
         <h2 className="mb-4 text-xl font-semibold text-slate-900">Quick Actions</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          {visibleCards.map((card) => {
+          {navigateCards.map((card) => {
             const Icon = card.icon;
             return (
               <Link

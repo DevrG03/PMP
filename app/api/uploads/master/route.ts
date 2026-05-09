@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { AuthError, errorResponse, withRole } from "@/lib/auth-middleware";
+import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { importMasterCsv } from "@/lib/csv/master-importer";
 import { createActivityLog } from "@/lib/db/activity-log";
-
-const requireMasterUploader = withRole(["CONVENER", "DEPUTY_CONVENER", "ASSIGNMENT_TEAM"]);
 
 const masterUploadSchema = z.object({
   season_id: z.string().min(1),
@@ -18,7 +16,7 @@ const masterUploadSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireMasterUploader(request);
+    const auth = await withAuth(request);
     const payload = masterUploadSchema.parse(await request.json());
 
     const result = await importMasterCsv({

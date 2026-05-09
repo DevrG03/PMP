@@ -88,6 +88,7 @@ All Phase 2 frontend screens have been successfully implemented with TanStack Qu
 ✅ Role-aware navigation and actions
 ✅ Permission-based component rendering
 ✅ User context via useCurrentUser hook
+✅ CONVENER and DEPUTY_CONVENER share the same admin action access level
 
 ### Real-Time Ready
 ✅ Query keys organized for cache management

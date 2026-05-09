@@ -81,5 +81,12 @@ service cloud.firestore {
       allow create: if isSignedIn();
       allow update, delete: if false;
     }
+
+    match /users/{userId} {
+      allow read: if isDeputyOrAbove();
+      allow create: if isConvener();
+      allow update: if isDeputyOrAbove();
+      allow delete: if false;
+    }
   }
 }

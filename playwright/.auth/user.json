@@ -1,0 +1,15 @@
+{
+  "cookies": [
+    {
+      "name": "pmp-e2e-auth",
+      "value": "%7B%22uid%22%3A%22e2e-convener%22%2C%22role%22%3A%22CONVENER%22%2C%22email%22%3A%22e2e.convener%40spc.local%22%7D",
+      "domain": "localhost",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": false,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}
