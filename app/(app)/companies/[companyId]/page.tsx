@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { queryKeys, useCompanies, useRounds } from "@/hooks/useTrackSheet";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, DollarSign, Globe, MapPin, X, AlertCircle } from "lucide-react";
+import { AlertCircle, Calendar, ChevronLeft, DollarSign, Globe, MapPin, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { RoundCard } from "@/components/companies/RoundCard";
@@ -69,6 +69,34 @@ const DEFAULT_SCHEDULE_ROUND_FORM: ScheduleRoundFormState = {
   is_final_round: false
 };
 
+function toDatetimeLocalValue(value?: string | Date | null) {
+  if (!value) {
+    return "";
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const offsetMinutes = date.getTimezoneOffset();
+  const localDate = new Date(date.getTime() - offsetMinutes * 60_000);
+
+  return localDate.toISOString().slice(0, 16);
+}
+
+function getRoundEditFormState(round: { round_number: number; round_type: ScheduleRoundFormState["round_type"]; label?: string; scheduled_at?: string | Date | null; venue_or_link?: string | null; is_final_round: boolean }): ScheduleRoundFormState {
+  return {
+    round_number: String(round.round_number),
+    round_type: round.round_type,
+    label: round.label ?? "",
+    scheduled_at: toDatetimeLocalValue(round.scheduled_at),
+    venue_or_link: round.venue_or_link ?? "",
+    is_final_round: round.is_final_round
+  };
+}
+
 export default function CompanyDetailPage() {
   const queryClient = useQueryClient();
   const { season } = useActiveSeason();
@@ -87,6 +115,11 @@ export default function CompanyDetailPage() {
   const [scheduleForm, setScheduleForm] = useState<ScheduleRoundFormState>(DEFAULT_SCHEDULE_ROUND_FORM);
   const [scheduleFeedback, setScheduleFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isSchedulingRound, setIsSchedulingRound] = useState(false);
+  const [editingRoundId, setEditingRoundId] = useState<string | null>(null);
+  const [roundEditForm, setRoundEditForm] = useState<ScheduleRoundFormState>(DEFAULT_SCHEDULE_ROUND_FORM);
+  const [roundEditFeedback, setRoundEditFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isUpdatingRound, setIsUpdatingRound] = useState(false);
+  const [deletingRoundId, setDeletingRoundId] = useState<string | null>(null);
   const [crUidInput, setCrUidInput] = useState("");
   const [crFeedback, setCrFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isAddingCr, setIsAddingCr] = useState(false);
@@ -100,6 +133,32 @@ export default function CompanyDetailPage() {
     () => rounds.find((round) => round.round_id === selectedRoundId),
     [rounds, selectedRoundId]
   );
+  const editingRound = useMemo(
+    () => rounds.find((round) => round.round_id === editingRoundId) ?? null,
+    [rounds, editingRoundId]
+  );
+  const upcomingRound = useMemo(() => {
+    const upcomingRounds = rounds.filter((round) => round.status === "UPCOMING");
+
+    return upcomingRounds.sort((first, second) => {
+      const firstScheduledAt = first.scheduled_at ? new Date(first.scheduled_at).getTime() : null;
+      const secondScheduledAt = second.scheduled_at ? new Date(second.scheduled_at).getTime() : null;
+
+      if (firstScheduledAt !== null && secondScheduledAt !== null) {
+        return firstScheduledAt - secondScheduledAt;
+      }
+
+      if (firstScheduledAt !== null) {
+        return -1;
+      }
+
+      if (secondScheduledAt !== null) {
+        return 1;
+      }
+
+      return first.round_number - second.round_number;
+    })[0];
+  }, [rounds]);
   const uploadType: UploadType = selectedRound?.is_final_round ? "SELECTION" : "SHORTLIST";
 
   useEffect(() => {
@@ -113,6 +172,18 @@ export default function CompanyDetailPage() {
       setSelectedRoundId(rounds[0].round_id);
     }
   }, [rounds, selectedRoundId]);
+
+  useEffect(() => {
+    if (!editingRoundId) {
+      return;
+    }
+
+    if (!editingRound) {
+      setEditingRoundId(null);
+      setRoundEditForm(DEFAULT_SCHEDULE_ROUND_FORM);
+      setRoundEditFeedback(null);
+    }
+  }, [editingRound, editingRoundId]);
 
   // Fetch users list for CR assignment
   useEffect(() => {
@@ -179,6 +250,10 @@ export default function CompanyDetailPage() {
     setScheduleForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  const updateRoundEditForm = <K extends keyof ScheduleRoundFormState>(field: K, value: ScheduleRoundFormState[K]) => {
+    setRoundEditForm((prev) => ({ ...prev, [field]: value }));
+  };
+
   async function handleScheduleRoundSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setScheduleFeedback(null);
@@ -239,6 +314,134 @@ export default function CompanyDetailPage() {
       });
     } finally {
       setIsSchedulingRound(false);
+    }
+  }
+
+  function startEditingRound(round: NonNullable<typeof editingRound>) {
+    setScheduleFeedback(null);
+    setRoundEditFeedback(null);
+    setEditingRoundId(round.round_id);
+    setRoundEditForm(getRoundEditFormState(round));
+  }
+
+  function cancelEditingRound() {
+    setEditingRoundId(null);
+    setRoundEditForm(DEFAULT_SCHEDULE_ROUND_FORM);
+    setRoundEditFeedback(null);
+  }
+
+  async function handleRoundEditSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRoundEditFeedback(null);
+
+    if (!editingRoundId) {
+      return;
+    }
+
+    const roundNumber = Number(roundEditForm.round_number);
+
+    if (!Number.isInteger(roundNumber) || roundNumber <= 0) {
+      setRoundEditFeedback({
+        type: "error",
+        message: "Round number must be a positive integer."
+      });
+      return;
+    }
+
+    if (roundEditForm.label.trim().length === 0) {
+      setRoundEditFeedback({
+        type: "error",
+        message: "Label is required."
+      });
+      return;
+    }
+
+    try {
+      setIsUpdatingRound(true);
+
+      const response = await fetch("/api/rounds", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          round_id: editingRoundId,
+          round_number: roundNumber,
+          round_type: roundEditForm.round_type,
+          label: roundEditForm.label.trim(),
+          scheduled_at: roundEditForm.scheduled_at ? new Date(roundEditForm.scheduled_at).toISOString() : undefined,
+          venue_or_link: roundEditForm.venue_or_link.trim() || undefined,
+          is_final_round: roundEditForm.is_final_round
+        })
+      });
+
+      const payload = (await response.json().catch(() => null)) as ApiError | null;
+      if (!response.ok) {
+        throw new Error(toErrorMessage(payload, "Failed to update round"));
+      }
+
+      setRoundEditFeedback({
+        type: "success",
+        message: "Round updated successfully."
+      });
+      setEditingRoundId(null);
+      setRoundEditForm(DEFAULT_SCHEDULE_ROUND_FORM);
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.rounds(companyId) });
+    } catch (error) {
+      setRoundEditFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to update round"
+      });
+    } finally {
+      setIsUpdatingRound(false);
+    }
+  }
+
+  async function handleDeleteRound(roundId: string) {
+    if (!window.confirm("Delete this round? This action cannot be undone.")) {
+      return;
+    }
+
+    setRoundEditFeedback(null);
+
+    try {
+      setDeletingRoundId(roundId);
+
+      const response = await fetch("/api/rounds", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ round_id: roundId })
+      });
+
+      const payload = (await response.json().catch(() => null)) as ApiError | null;
+      if (!response.ok) {
+        throw new Error(toErrorMessage(payload, "Failed to delete round"));
+      }
+
+      const remainingRounds = rounds.filter((round) => round.round_id !== roundId);
+      if (selectedRoundId === roundId) {
+        setSelectedRoundId(remainingRounds[0]?.round_id ?? "");
+        setPreview(null);
+        setFeedback(null);
+      }
+
+      if (editingRoundId === roundId) {
+        cancelEditingRound();
+      }
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.rounds(companyId) });
+      setScheduleFeedback({
+        type: "success",
+        message: "Round deleted successfully."
+      });
+    } catch (error) {
+      setScheduleFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to delete round"
+      });
+    } finally {
+      setDeletingRoundId(null);
     }
   }
 
@@ -792,6 +995,183 @@ export default function CompanyDetailPage() {
           </form>
         </section>
 
+        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Upcoming Schedule</h2>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {upcomingRound ? `Round ${upcomingRound.round_number}` : "No upcoming schedule yet"}
+              </p>
+            </div>
+            <Calendar className="h-5 w-5 text-slate-400" />
+          </div>
+
+          {upcomingRound ? (
+            <div className="space-y-2 text-sm text-slate-600">
+              <p className="font-medium text-slate-900">
+                {upcomingRound.label || upcomingRound.round_type}{" "}
+                <span className="text-slate-500">({upcomingRound.round_type})</span>
+              </p>
+
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 flex-shrink-0" />
+                <span>
+                  {new Date(upcomingRound.scheduled_at!).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short"
+                  })}
+                </span>
+              </div>
+
+              {upcomingRound.venue_or_link ? (
+                upcomingRound.venue_or_link.startsWith("http") ? (
+                  <div className="flex items-start gap-2">
+                    <Globe className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                    <a
+                      href={upcomingRound.venue_or_link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-all text-brand hover:underline"
+                    >
+                      {upcomingRound.venue_or_link}
+                    </a>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                    <span className="break-words">{upcomingRound.venue_or_link}</span>
+                  </div>
+                )
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">No upcoming schedule yet</p>
+          )}
+        </section>
+
+        {editingRound && (
+          <section className="mb-6 rounded-lg border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold text-slate-900">Edit Round</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Updating Round {editingRound.round_number}. Save changes or cancel to leave edit mode.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cancelEditingRound}
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </div>
+
+            {roundEditFeedback ? (
+              <div
+                className={
+                  roundEditFeedback.type === "success"
+                    ? "rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
+                    : "rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                }
+              >
+                {roundEditFeedback.message}
+              </div>
+            ) : null}
+
+            <form onSubmit={handleRoundEditSubmit} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-sm font-medium text-slate-700">Round Number *</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={roundEditForm.round_number}
+                    onChange={(event) => updateRoundEditForm("round_number", event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-sm font-medium text-slate-700">Round Type *</span>
+                  <select
+                    required
+                    value={roundEditForm.round_type}
+                    onChange={(event) => updateRoundEditForm("round_type", event.target.value as (typeof ROUND_TYPES)[number])}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  >
+                    {ROUND_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-sm font-medium text-slate-700">Label *</span>
+                  <input
+                    type="text"
+                    required
+                    value={roundEditForm.label}
+                    onChange={(event) => updateRoundEditForm("label", event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-sm font-medium text-slate-700">Scheduled At</span>
+                  <input
+                    type="datetime-local"
+                    value={roundEditForm.scheduled_at}
+                    onChange={(event) => updateRoundEditForm("scheduled_at", event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-sm font-medium text-slate-700">Venue or Link</span>
+                  <input
+                    type="text"
+                    value={roundEditForm.venue_or_link}
+                    onChange={(event) => updateRoundEditForm("venue_or_link", event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  />
+                </label>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={roundEditForm.is_final_round}
+                  onChange={(event) => updateRoundEditForm("is_final_round", event.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+                />
+                Is final round
+              </label>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={cancelEditingRound}
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdatingRound}
+                  className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isUpdatingRound ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
         <h2 className="text-xl font-semibold text-slate-900 mb-4">Rounds</h2>
 
         {roundsLoading ? (
@@ -807,7 +1187,14 @@ export default function CompanyDetailPage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {rounds.map((round) => (
-              <RoundCard key={round.round_id} round={round} company={company} />
+              <RoundCard
+                key={round.round_id}
+                round={round}
+                company={company}
+                onEdit={() => startEditingRound(round)}
+                onDelete={() => handleDeleteRound(round.round_id)}
+                isDeleting={deletingRoundId === round.round_id}
+              />
             ))}
           </div>
         )}

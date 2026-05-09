@@ -5,14 +5,25 @@ import { useCompanies } from "@/hooks/useTrackSheet";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { COMPANY_STATUSES } from "@/types/enums";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Search, MapPin, DollarSign, Pencil } from "lucide-react";
+import { Search, MapPin, DollarSign, Pencil, CalendarDays } from "lucide-react";
 
-import type { Company } from "@/types";
+import type { Company, Round } from "@/types";
+import type { User } from "@/types/auth";
 
 const COMPANY_CATEGORIES = ["CAT_I", "CAT_II"] as const;
 const OFFER_TYPES = ["J", "WI_PLUS_J", "WI", "SI"] as const;
+
+type SettingsUsersResponse = {
+  success: boolean;
+  data: User[];
+};
+
+type RoundsResponse = {
+  success: boolean;
+  data: Round[];
+};
 
 type CreateCompanyFormState = {
   name: string;
@@ -49,6 +60,39 @@ function parseCsvField(value: string) {
     .filter(Boolean);
 }
 
+function formatUpcomingRoundDate(scheduledAt?: string | Date) {
+  if (!scheduledAt) {
+    return "Date TBD";
+  }
+
+  const date = scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date TBD";
+  }
+
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  }).format(date);
+}
+
+function getNearestUpcomingRound(rounds: Round[]) {
+  return rounds
+    .filter((round) => round.status === "UPCOMING")
+    .sort((left, right) => {
+      const leftTime = left.scheduled_at ? new Date(left.scheduled_at).getTime() : Number.POSITIVE_INFINITY;
+      const rightTime = right.scheduled_at ? new Date(right.scheduled_at).getTime() : Number.POSITIVE_INFINITY;
+
+      if (leftTime !== rightTime) {
+        return leftTime - rightTime;
+      }
+
+      return left.round_number - right.round_number;
+    })[0];
+}
+
 function toCompanyFormState(company: Company): EditCompanyFormState & { status: (typeof COMPANY_STATUSES)[number] } {
   return {
     name: company.name,
@@ -72,6 +116,9 @@ export default function CompaniesPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
   const canManageCompanies = ["CONVENER", "DEPUTY_CONVENER", "COMPANY_MANAGER"].includes(user?.role ?? "");
+  const [usersList, setUsersList] = useState<User[]>([]);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [upcomingRoundsByCompanyId, setUpcomingRoundsByCompanyId] = useState<Record<string, Round | null>>({});
 
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
@@ -86,6 +133,85 @@ export default function CompaniesPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editSuccess, setEditSuccess] = useState<string | null>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const fetchUsers = async () => {
+      try {
+        const response = await fetch("/api/settings/users", {
+          credentials: "include"
+        });
+
+        const payload = (await response.json()) as SettingsUsersResponse;
+
+        if (!response.ok || !payload.success) {
+          throw new Error("Failed to load user names");
+        }
+
+        if (isActive) {
+          setUsersList(payload.data ?? []);
+          setUsersError(null);
+        }
+      } catch {
+        if (isActive) {
+          setUsersError("User names unavailable");
+        }
+      }
+    };
+
+    fetchUsers();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const fetchUpcomingRounds = async () => {
+      if (companies.length === 0) {
+        setUpcomingRoundsByCompanyId({});
+        return;
+      }
+
+      const results = await Promise.all(
+        companies.map(async (company) => {
+          try {
+            const response = await fetch(`/api/rounds?company_id=${company.company_id}`, {
+              credentials: "include"
+            });
+
+            const payload = (await response.json()) as RoundsResponse;
+
+            if (!response.ok || !payload.success) {
+              return [company.company_id, null] as const;
+            }
+
+            return [company.company_id, getNearestUpcomingRound(payload.data ?? []) ?? null] as const;
+          } catch {
+            return [company.company_id, null] as const;
+          }
+        })
+      );
+
+      if (isActive) {
+        setUpcomingRoundsByCompanyId(Object.fromEntries(results));
+      }
+    };
+
+    fetchUpcomingRounds();
+
+    return () => {
+      isActive = false;
+    };
+  }, [companies]);
+
+  const getUserDisplayName = (uid: string) => {
+    const matchedUser = usersList.find((entry) => entry.uid === uid);
+    return matchedUser?.name?.trim() || "Unnamed CR";
+  };
 
   const filteredCompanies = useMemo(() => {
     return companies.filter((company) => {
@@ -605,6 +731,10 @@ export default function CompaniesPage() {
             </option>
           ))}
         </select>
+
+        {usersError ? (
+          <p className="text-xs text-slate-500">CR names could not be loaded right now; UIDs will be shown instead.</p>
+        ) : null}
       </div>
 
       {!canManageCompanies && (
@@ -671,6 +801,20 @@ export default function CompaniesPage() {
 
               <p className="text-sm text-slate-600">{company.sector}</p>
 
+              {upcomingRoundsByCompanyId[company.company_id] ? (
+                <div className="mt-3 inline-flex max-w-full items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs text-amber-900">
+                  <CalendarDays className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-600" />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">
+                      Upcoming: {upcomingRoundsByCompanyId[company.company_id]?.label?.trim() || upcomingRoundsByCompanyId[company.company_id]?.round_type}
+                    </p>
+                    <p className="mt-0.5 text-amber-700">
+                      {formatUpcomingRoundDate(upcomingRoundsByCompanyId[company.company_id]?.scheduled_at)}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="mt-4 space-y-2">
                 <div className="flex items-center gap-2 text-sm text-slate-600">
                   <DollarSign className="h-4 w-4" />
@@ -682,6 +826,21 @@ export default function CompaniesPage() {
                   <span>{company.category}</span>
                 </div>
               </div>
+
+              {company.assigned_crs.length > 0 ? (
+                <div className="mt-3">
+                  <div className="flex flex-wrap gap-2">
+                    {company.assigned_crs.map((uid) => (
+                      <span
+                        key={uid}
+                        className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
+                      >
+                        {getUserDisplayName(uid)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <p className="mt-3 text-xs text-brand font-medium">View Details →</p>
             </div>

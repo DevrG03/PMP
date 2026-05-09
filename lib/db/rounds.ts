@@ -128,6 +128,39 @@ export async function createRound(input: {
   return created;
 }
 
+export async function updateRound(
+  roundId: string,
+  patch: Partial<{
+    round_number: Round["round_number"];
+    round_type: Round["round_type"];
+    label: Round["label"];
+    scheduled_at: Round["scheduled_at"];
+    venue_or_link: Round["venue_or_link"];
+    is_final_round: Round["is_final_round"];
+  }>
+): Promise<Round> {
+  const updateData: Record<string, unknown> = {
+    updated_at: FieldValue.serverTimestamp()
+  };
+
+  if (patch.round_number !== undefined) updateData.round_number = patch.round_number;
+  if (patch.round_type !== undefined) updateData.round_type = patch.round_type;
+  if (patch.label !== undefined) updateData.label = patch.label;
+  if (patch.scheduled_at !== undefined) updateData.scheduled_at = patch.scheduled_at;
+  if (patch.venue_or_link !== undefined) updateData.venue_or_link = patch.venue_or_link;
+  if (patch.is_final_round !== undefined) updateData.is_final_round = patch.is_final_round;
+
+  await roundsCol.doc(roundId).update(updateData);
+
+  const updated = await getRoundById(roundId);
+  if (!updated) throw new Error("Failed to update round");
+  return updated;
+}
+
+export async function deleteRound(roundId: string): Promise<void> {
+  await roundsCol.doc(roundId).delete();
+}
+
 export async function markRoundUpload(roundId: string, uploadId: string, completed: boolean): Promise<void> {
   await roundsCol.doc(roundId).update({
     upload_id: uploadId,

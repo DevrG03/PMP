@@ -1,15 +1,18 @@
 "use client";
 
-import { ChevronDown, DollarSign, Users, Calendar } from "lucide-react";
+import { Calendar, PencilLine, Trash2, DollarSign } from "lucide-react";
 
 import type { Company, Round } from "@/types";
 
 type RoundCardProps = {
   round: Round;
   company: Company;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  isDeleting?: boolean;
 };
 
-export function RoundCard({ round, company }: RoundCardProps) {
+export function RoundCard({ round, company, onEdit, onDelete, isDeleting }: RoundCardProps) {
   const statusColor =
     round.status === "COMPLETED"
       ? "bg-green-100 text-green-800"
@@ -28,6 +31,32 @@ export function RoundCard({ round, company }: RoundCardProps) {
           {round.status}
         </span>
       </div>
+
+      {(onEdit || onDelete) && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <PencilLine className="h-3.5 w-3.5" />
+              Edit
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={isDeleting}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {isDeleting ? "Deleting..." : "Delete"}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="space-y-2">
         {round.scheduled_at && (
