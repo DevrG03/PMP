@@ -46,6 +46,13 @@ export type StandingOffer = {
   category: CompanyCategory;
 };
 
+export type DutySlot = {
+  slot_id: string;
+  start_time: TimestampLike;
+  end_time: TimestampLike;
+  duty_member_uids: string[];
+};
+
 export type StudentStatusOverride = {
   changed_by: string;
   from_status: StudentPlacementStatus;
@@ -126,6 +133,7 @@ export type Round = {
   venue_or_link?: string;
   status: RoundStatus;
   is_final_round: boolean;
+  duty_slots?: DutySlot[];
   upload_id?: string;
   created_by: string;
   created_at: TimestampLike;

@@ -3,7 +3,7 @@ import "server-only";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { adminDb } from "@/lib/firebase/admin";
-import type { Round } from "@/types";
+import type { DutySlot, Round } from "@/types";
 
 const roundsCol = adminDb.collection("rounds");
 
@@ -61,6 +61,39 @@ function parseTimestampLike(value: unknown): Date | undefined {
   return undefined;
 }
 
+function parseDutySlot(value: unknown): DutySlot | undefined {
+  if (!value || typeof value !== "object") return undefined;
+
+  const candidate = value as {
+    slot_id?: unknown;
+    start_time?: unknown;
+    end_time?: unknown;
+    duty_member_uids?: unknown;
+  };
+
+  const slotId = typeof candidate.slot_id === "string" ? candidate.slot_id : undefined;
+  const startTime = parseTimestampLike(candidate.start_time);
+  const endTime = parseTimestampLike(candidate.end_time);
+  const dutyMemberUids = Array.isArray(candidate.duty_member_uids)
+    ? candidate.duty_member_uids.filter((uid): uid is string => typeof uid === "string" && uid.length > 0)
+    : undefined;
+
+  if (!slotId || !startTime || !endTime || !dutyMemberUids) return undefined;
+
+  return {
+    slot_id: slotId,
+    start_time: startTime,
+    end_time: endTime,
+    duty_member_uids: dutyMemberUids
+  };
+}
+
+function parseDutySlots(value: unknown): DutySlot[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.map(parseDutySlot).filter((slot): slot is DutySlot => Boolean(slot));
+}
+
 function toRound(id: string, data: FirebaseFirestore.DocumentData): Round {
   const createdAt = parseTimestampLike(data.created_at) ?? new Date(0);
   const updatedAt = parseTimestampLike(data.updated_at) ?? createdAt;
@@ -76,6 +109,7 @@ function toRound(id: string, data: FirebaseFirestore.DocumentData): Round {
     venue_or_link: data.venue_or_link,
     status: data.status,
     is_final_round: Boolean(data.is_final_round),
+    duty_slots: parseDutySlots(data.duty_slots),
     upload_id: data.upload_id,
     created_by: data.created_by,
     created_at: createdAt,
@@ -104,6 +138,7 @@ export async function createRound(input: {
   venue_or_link?: string;
   is_final_round?: boolean;
   created_by: string;
+  duty_slots?: DutySlot[];
 }): Promise<Round> {
   const ref = roundsCol.doc();
 
@@ -118,6 +153,7 @@ export async function createRound(input: {
     venue_or_link: input.venue_or_link,
     status: "UPCOMING",
     is_final_round: input.is_final_round ?? false,
+    duty_slots: input.duty_slots ?? [],
     created_by: input.created_by,
     created_at: FieldValue.serverTimestamp(),
     updated_at: FieldValue.serverTimestamp()
@@ -137,6 +173,7 @@ export async function updateRound(
     scheduled_at: Round["scheduled_at"];
     venue_or_link: Round["venue_or_link"];
     is_final_round: Round["is_final_round"];
+    duty_slots: DutySlot[];
   }>
 ): Promise<Round> {
   const updateData: Record<string, unknown> = {
@@ -149,6 +186,7 @@ export async function updateRound(
   if (patch.scheduled_at !== undefined) updateData.scheduled_at = patch.scheduled_at;
   if (patch.venue_or_link !== undefined) updateData.venue_or_link = patch.venue_or_link;
   if (patch.is_final_round !== undefined) updateData.is_final_round = patch.is_final_round;
+  if (patch.duty_slots !== undefined) updateData.duty_slots = patch.duty_slots;
 
   await roundsCol.doc(roundId).update(updateData);
 

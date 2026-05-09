@@ -6,12 +6,13 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { queryKeys, useCompanies, useRounds } from "@/hooks/useTrackSheet";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { AlertCircle, Calendar, ChevronLeft, DollarSign, Globe, MapPin, X } from "lucide-react";
+import { AlertCircle, Calendar, ChevronLeft, DollarSign, Globe, MapPin, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { RoundCard } from "@/components/companies/RoundCard";
 import { UploadZone } from "@/components/upload/UploadZone";
 import { ROUND_TYPES } from "@/types/enums";
+import type { DutySlot, Round } from "@/types";
 import type { User } from "@/types/auth";
 
 type UploadPreviewData = {
@@ -60,6 +61,18 @@ type ScheduleRoundFormState = {
   is_final_round: boolean;
 };
 
+type DutySlotDraft = {
+  slot_id: string;
+  start_time: string;
+  end_time: string;
+  duty_member_uids: string[];
+};
+
+type DutyFeedbackState = {
+  type: "success" | "error";
+  message: string;
+};
+
 const DEFAULT_SCHEDULE_ROUND_FORM: ScheduleRoundFormState = {
   round_number: "",
   round_type: ROUND_TYPES[0],
@@ -84,6 +97,63 @@ function toDatetimeLocalValue(value?: string | Date | null) {
   const localDate = new Date(date.getTime() - offsetMinutes * 60_000);
 
   return localDate.toISOString().slice(0, 16);
+}
+
+function generateDutySlotId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `duty-slot-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function createDutySlotDraft(slot?: DutySlot | null): DutySlotDraft {
+  return {
+    slot_id: slot?.slot_id ?? generateDutySlotId(),
+    start_time: toDatetimeLocalValue(slot?.start_time),
+    end_time: toDatetimeLocalValue(slot?.end_time),
+    duty_member_uids: slot?.duty_member_uids ? [...slot.duty_member_uids] : []
+  };
+}
+
+function formatDutySlotDateTime(value?: string | Date | null) {
+  if (!value) {
+    return "";
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  });
+}
+
+function formatDutySlotTimeRange(startTime?: string | Date | null, endTime?: string | Date | null) {
+  if (!startTime || !endTime) {
+    return formatDutySlotDateTime(startTime) || formatDutySlotDateTime(endTime) || "No time set";
+  }
+
+  const startDate = startTime instanceof Date ? startTime : new Date(startTime);
+  const endDate = endTime instanceof Date ? endTime : new Date(endTime);
+
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return "No time set";
+  }
+
+  const startDateLabel = startDate.toLocaleDateString(undefined, { dateStyle: "medium" });
+  const endDateLabel = endDate.toLocaleDateString(undefined, { dateStyle: "medium" });
+  const startTimeLabel = startDate.toLocaleTimeString(undefined, { timeStyle: "short" });
+  const endTimeLabel = endDate.toLocaleTimeString(undefined, { timeStyle: "short" });
+
+  if (startDateLabel === endDateLabel) {
+    return `${startDateLabel}, ${startTimeLabel} - ${endTimeLabel}`;
+  }
+
+  return `${startDateLabel}, ${startTimeLabel} - ${endDateLabel}, ${endTimeLabel}`;
 }
 
 function getRoundEditFormState(round: { round_number: number; round_type: ScheduleRoundFormState["round_type"]; label?: string; scheduled_at?: string | Date | null; venue_or_link?: string | null; is_final_round: boolean }): ScheduleRoundFormState {
@@ -120,6 +190,11 @@ export default function CompanyDetailPage() {
   const [roundEditFeedback, setRoundEditFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isUpdatingRound, setIsUpdatingRound] = useState(false);
   const [deletingRoundId, setDeletingRoundId] = useState<string | null>(null);
+  const [dutyEditingRoundId, setDutyEditingRoundId] = useState<string | null>(null);
+  const [dutyDraftSlots, setDutyDraftSlots] = useState<DutySlotDraft[]>([]);
+  const [dutyMemberSelections, setDutyMemberSelections] = useState<Record<string, string>>({});
+  const [dutyFeedback, setDutyFeedback] = useState<DutyFeedbackState | null>(null);
+  const [isSavingDuty, setIsSavingDuty] = useState(false);
   const [crUidInput, setCrUidInput] = useState("");
   const [crFeedback, setCrFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isAddingCr, setIsAddingCr] = useState(false);
@@ -136,6 +211,10 @@ export default function CompanyDetailPage() {
   const editingRound = useMemo(
     () => rounds.find((round) => round.round_id === editingRoundId) ?? null,
     [rounds, editingRoundId]
+  );
+  const dutyEditingRound = useMemo(
+    () => rounds.find((round) => round.round_id === dutyEditingRoundId) ?? null,
+    [rounds, dutyEditingRoundId]
   );
   const upcomingRound = useMemo(() => {
     const upcomingRounds = rounds.filter((round) => round.status === "UPCOMING");
@@ -185,6 +264,19 @@ export default function CompanyDetailPage() {
     }
   }, [editingRound, editingRoundId]);
 
+  useEffect(() => {
+    if (!dutyEditingRoundId) {
+      return;
+    }
+
+    if (!dutyEditingRound) {
+      setDutyEditingRoundId(null);
+      setDutyDraftSlots([]);
+      setDutyMemberSelections({});
+      setDutyFeedback(null);
+    }
+  }, [dutyEditingRound, dutyEditingRoundId]);
+
   // Fetch users list for CR assignment
   useEffect(() => {
     const fetchUsers = async () => {
@@ -211,7 +303,7 @@ export default function CompanyDetailPage() {
       }
     };
 
-    if (user?.role === "ASSIGNMENT_TEAM") {
+    if (user?.role === "ASSIGNMENT_TEAM" || user?.role === "CONVENER") {
       fetchUsers();
     }
   }, [user?.role]);
@@ -232,6 +324,205 @@ export default function CompanyDetailPage() {
       (u) => !company.assigned_crs.includes(u.uid)
     );
   }, [usersList, company]);
+
+  const isAssignmentTeam = user?.role === "ASSIGNMENT_TEAM";
+  const canManageDuties = user?.role === "ASSIGNMENT_TEAM" || user?.role === "CONVENER";
+
+  const getDutyMemberName = (uid: string) => {
+    const matchingUser = usersList.find((item) => item.uid === uid);
+
+    return matchingUser?.name?.trim() || "Unnamed duty member";
+  };
+
+  const openDutyManager = (round: Round) => {
+    setDutyEditingRoundId(round.round_id);
+    setDutyDraftSlots(
+      round.duty_slots && round.duty_slots.length > 0
+        ? round.duty_slots.map((slot) => createDutySlotDraft(slot))
+        : [createDutySlotDraft()]
+    );
+    setDutyMemberSelections({});
+    setDutyFeedback(null);
+  };
+
+  const cancelDutyManager = () => {
+    setDutyEditingRoundId(null);
+    setDutyDraftSlots([]);
+    setDutyMemberSelections({});
+    setDutyFeedback(null);
+  };
+
+  const updateDutySlotField = <K extends keyof Pick<DutySlotDraft, "start_time" | "end_time">>(
+    slotId: string,
+    field: K,
+    value: DutySlotDraft[K]
+  ) => {
+    setDutyDraftSlots((prev) =>
+      prev.map((slot) => (slot.slot_id === slotId ? { ...slot, [field]: value } : slot))
+    );
+  };
+
+  const addDutySlot = () => {
+    const nextSlot = createDutySlotDraft();
+
+    setDutyDraftSlots((prev) => [...prev, nextSlot]);
+    setDutyMemberSelections((prev) => ({ ...prev, [nextSlot.slot_id]: "" }));
+  };
+
+  const removeDutySlot = (slotId: string) => {
+    setDutyDraftSlots((prev) => prev.filter((slot) => slot.slot_id !== slotId));
+    setDutyMemberSelections((prev) => {
+      const nextSelections = { ...prev };
+      delete nextSelections[slotId];
+      return nextSelections;
+    });
+  };
+
+  const updateDutyMemberSelection = (slotId: string, uid: string) => {
+    setDutyMemberSelections((prev) => ({ ...prev, [slotId]: uid }));
+  };
+
+  const addDutyMemberToSlot = (slotId: string) => {
+    const selectedUid = dutyMemberSelections[slotId];
+
+    if (!selectedUid) {
+      return;
+    }
+
+    setDutyDraftSlots((prev) =>
+      prev.map((slot) => {
+        if (slot.slot_id !== slotId || slot.duty_member_uids.includes(selectedUid)) {
+          return slot;
+        }
+
+        return {
+          ...slot,
+          duty_member_uids: [...slot.duty_member_uids, selectedUid]
+        };
+      })
+    );
+
+    setDutyMemberSelections((prev) => ({ ...prev, [slotId]: "" }));
+  };
+
+  const removeDutyMemberFromSlot = (slotId: string, uid: string) => {
+    setDutyDraftSlots((prev) =>
+      prev.map((slot) =>
+        slot.slot_id === slotId
+          ? { ...slot, duty_member_uids: slot.duty_member_uids.filter((memberUid) => memberUid !== uid) }
+          : slot
+      )
+    );
+
+    setDutyMemberSelections((prev) => {
+      if (prev[slotId] !== uid) {
+        return prev;
+      }
+
+      return { ...prev, [slotId]: "" };
+    });
+  };
+
+  const getAvailableDutyMembersForSlot = (slotId: string) => {
+    const assignedDutyMembers = new Set(
+      dutyDraftSlots.flatMap((slot) => slot.duty_member_uids)
+    );
+
+    return usersList.filter((member) => !assignedDutyMembers.has(member.uid));
+  };
+
+  async function handleSaveDutySlots() {
+    if (!dutyEditingRoundId) {
+      return;
+    }
+
+    setDutyFeedback(null);
+
+    try {
+      const normalizedDutySlots = dutyDraftSlots.map((slot, index) => {
+        if (!slot.start_time || !slot.end_time) {
+          throw new Error(`Duty slot ${index + 1} requires both start and end times.`);
+        }
+
+        const startTime = new Date(slot.start_time);
+        const endTime = new Date(slot.end_time);
+
+        if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+          throw new Error(`Duty slot ${index + 1} has an invalid date or time.`);
+        }
+
+        if (endTime <= startTime) {
+          throw new Error(`Duty slot ${index + 1} must end after it starts.`);
+        }
+
+        if (slot.duty_member_uids.length === 0) {
+          throw new Error(`Duty slot ${index + 1} needs at least one duty member.`);
+        }
+
+        return {
+          slot_id: slot.slot_id || generateDutySlotId(),
+          start_time: startTime.toISOString(),
+          end_time: endTime.toISOString(),
+          duty_member_uids: [...new Set(slot.duty_member_uids)]
+        };
+      });
+
+      const duplicateMember = normalizedDutySlots.find((slot, slotIndex) =>
+        normalizedDutySlots.some(
+          (otherSlot, otherIndex) =>
+            otherIndex !== slotIndex &&
+            slot.duty_member_uids.some((memberUid) => otherSlot.duty_member_uids.includes(memberUid))
+        )
+      );
+
+      if (duplicateMember) {
+        setDutyFeedback({
+          type: "error",
+          message: "Each duty member can only be assigned to one slot in the same round."
+        });
+        return;
+      }
+
+      setIsSavingDuty(true);
+
+      const response = await fetch("/api/rounds", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          round_id: dutyEditingRoundId,
+          duty_slots: normalizedDutySlots
+        })
+      });
+
+      const payload = (await response.json().catch(() => null)) as ApiError | null;
+      if (!response.ok) {
+        throw new Error(toErrorMessage(payload, "Failed to update duty slots"));
+      }
+
+      setDutyDraftSlots(
+        normalizedDutySlots.map((slot) => ({
+          slot_id: slot.slot_id,
+          start_time: toDatetimeLocalValue(slot.start_time),
+          end_time: toDatetimeLocalValue(slot.end_time),
+          duty_member_uids: [...slot.duty_member_uids]
+        }))
+      );
+      setDutyFeedback({
+        type: "success",
+        message: "Duty slots saved successfully."
+      });
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.rounds(companyId) });
+    } catch (error) {
+      setDutyFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to update duty slots"
+      });
+    } finally {
+      setIsSavingDuty(false);
+    }
+  }
 
   function toErrorMessage(payload: unknown, fallback: string) {
     if (
@@ -428,6 +719,10 @@ export default function CompanyDetailPage() {
 
       if (editingRoundId === roundId) {
         cancelEditingRound();
+      }
+
+      if (dutyEditingRoundId === roundId) {
+        cancelDutyManager();
       }
 
       await queryClient.invalidateQueries({ queryKey: queryKeys.rounds(companyId) });
@@ -1049,6 +1344,223 @@ export default function CompanyDetailPage() {
           )}
         </section>
 
+        {canManageDuties && dutyEditingRound && (
+          <section className="mb-6 rounded-lg border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold text-slate-900">Manage Duties</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Round {dutyEditingRound.round_number}: {dutyEditingRound.label || dutyEditingRound.round_type}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cancelDutyManager}
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+
+            {dutyFeedback ? (
+              <div
+                className={
+                  dutyFeedback.type === "success"
+                    ? "rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
+                    : "rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                }
+              >
+                {dutyFeedback.message}
+              </div>
+            ) : null}
+
+            {usersError && !isLoadingUsers ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-800" />
+                <div className="text-sm text-amber-800">
+                  <p className="font-medium">Could not load duty members</p>
+                  <p className="mt-1">{usersError}</p>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              <div>
+                <p className="font-medium text-slate-900">
+                  {dutyDraftSlots.length} slot{dutyDraftSlots.length === 1 ? "" : "s"}
+                </p>
+                <p className="mt-1">
+                  {dutyDraftSlots.length > 0
+                    ? `Next slot: ${formatDutySlotTimeRange(
+                        dutyDraftSlots
+                          .filter((slot) => slot.start_time)
+                          .sort((first, second) =>
+                            new Date(first.start_time).getTime() - new Date(second.start_time).getTime()
+                          )[0]?.start_time,
+                        dutyDraftSlots
+                          .filter((slot) => slot.start_time)
+                          .sort((first, second) =>
+                            new Date(first.start_time).getTime() - new Date(second.start_time).getTime()
+                          )[0]?.end_time
+                      )}`
+                    : "Add at least one duty slot to begin."}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={addDutySlot}
+                disabled={isSavingDuty}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand/20 bg-brand/10 px-3 py-2 text-sm font-medium text-brand hover:bg-brand/15 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                Add Slot
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {dutyDraftSlots.length > 0 ? (
+                dutyDraftSlots.map((slot, index) => {
+                  const availableMembers = getAvailableDutyMembersForSlot(slot.slot_id);
+                  const selectedMemberUid = dutyMemberSelections[slot.slot_id] || "";
+                  const selectedMemberExists = availableMembers.some((member) => member.uid === selectedMemberUid);
+
+                  return (
+                    <div key={slot.slot_id} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">Duty Slot {index + 1}</p>
+                          <p className="mt-1 text-xs text-slate-500">Define the time window and assign members.</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeDutySlot(slot.slot_id)}
+                          disabled={isSavingDuty}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete Slot
+                        </button>
+                      </div>
+
+                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                        <label className="space-y-1">
+                          <span className="text-sm font-medium text-slate-700">Start Time *</span>
+                          <input
+                            type="datetime-local"
+                            value={slot.start_time}
+                            onChange={(event) => updateDutySlotField(slot.slot_id, "start_time", event.target.value)}
+                            disabled={isSavingDuty}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+                          />
+                        </label>
+
+                        <label className="space-y-1">
+                          <span className="text-sm font-medium text-slate-700">End Time *</span>
+                          <input
+                            type="datetime-local"
+                            value={slot.end_time}
+                            onChange={(event) => updateDutySlotField(slot.slot_id, "end_time", event.target.value)}
+                            disabled={isSavingDuty}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="mt-4 space-y-3">
+                        <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                          <UserPlus className="h-4 w-4" />
+                          Assign Duty Members
+                        </div>
+
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                          <label className="flex-1 space-y-1">
+                            <span className="text-sm font-medium text-slate-700">Member</span>
+                            <select
+                              value={selectedMemberUid}
+                              onChange={(event) => updateDutyMemberSelection(slot.slot_id, event.target.value)}
+                              disabled={isSavingDuty || isLoadingUsers || availableMembers.length === 0}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50 disabled:text-slate-500"
+                            >
+                              <option value="">
+                                {isLoadingUsers
+                                  ? "Loading duty members..."
+                                  : availableMembers.length === 0
+                                    ? "No duty members available"
+                                    : "Select a member..."}
+                              </option>
+                              {availableMembers.map((member) => (
+                                <option key={member.uid} value={member.uid}>
+                                  {getDutyMemberName(member.uid)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => addDutyMemberToSlot(slot.slot_id)}
+                            disabled={isSavingDuty || isLoadingUsers || !selectedMemberUid || !selectedMemberExists}
+                            className="inline-flex items-center justify-center rounded-lg border border-brand/20 bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            Add Member
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {slot.duty_member_uids.length > 0 ? (
+                            slot.duty_member_uids.map((memberUid) => (
+                              <span
+                                key={`${slot.slot_id}-${memberUid}`}
+                                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-sm font-medium text-slate-700"
+                              >
+                                {getDutyMemberName(memberUid)}
+                                <button
+                                  type="button"
+                                  onClick={() => removeDutyMemberFromSlot(slot.slot_id, memberUid)}
+                                  disabled={isSavingDuty}
+                                  className="inline-flex text-slate-500 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                  title="Remove member"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            ))
+                          ) : (
+                            <p className="text-sm italic text-slate-500">No duty members assigned yet.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                  No duty slots added yet.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={cancelDutyManager}
+                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveDutySlots}
+                disabled={isSavingDuty}
+                className="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSavingDuty ? "Saving..." : "Save Duties"}
+              </button>
+            </div>
+          </section>
+        )}
+
         {editingRound && (
           <section className="mb-6 rounded-lg border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
@@ -1194,6 +1706,7 @@ export default function CompanyDetailPage() {
                 onEdit={() => startEditingRound(round)}
                 onDelete={() => handleDeleteRound(round.round_id)}
                 isDeleting={deletingRoundId === round.round_id}
+                onManageDuties={canManageDuties && round.status === "UPCOMING" ? () => openDutyManager(round) : undefined}
               />
             ))}
           </div>

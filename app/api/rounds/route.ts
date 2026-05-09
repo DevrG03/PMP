@@ -5,6 +5,13 @@ import { AuthError, errorResponse, withAuth } from "@/lib/auth-middleware";
 import { createActivityLog } from "@/lib/db/activity-log";
 import { createRound, deleteRound, getRoundById, listRoundsByCompany, updateRound } from "@/lib/db/rounds";
 
+const dutySlotSchema = z.object({
+  slot_id: z.string().min(1),
+  start_time: z.string().datetime(),
+  end_time: z.string().datetime(),
+  duty_member_uids: z.array(z.string().min(1))
+});
+
 const createRoundSchema = z.object({
   company_id: z.string().min(1),
   season_id: z.string().min(1),
@@ -23,7 +30,8 @@ const roundUpdateSchema = z.object({
   label: z.string().min(1).optional(),
   scheduled_at: z.string().datetime().optional(),
   venue_or_link: z.string().min(1).optional(),
-  is_final_round: z.boolean().optional()
+  is_final_round: z.boolean().optional(),
+  duty_slots: z.array(dutySlotSchema).optional()
 });
 
 const roundDeleteSchema = z.object({
@@ -107,6 +115,35 @@ export async function PATCH(request: NextRequest) {
     const auth = await withAuth(request);
     const payload = roundUpdateSchema.parse(await request.json());
 
+    if (
+      payload.duty_slots !== undefined &&
+      auth.role !== "ASSIGNMENT_TEAM" &&
+      auth.role !== "CONVENER"
+    ) {
+      return errorResponse(403, "FORBIDDEN", "Only assignment team can edit duty slots");
+    }
+
+    const normalizedDutySlots = payload.duty_slots?.map((slot) => ({
+      slot_id: slot.slot_id,
+      start_time: new Date(slot.start_time),
+      end_time: new Date(slot.end_time),
+      duty_member_uids: slot.duty_member_uids
+    }));
+
+    if (normalizedDutySlots) {
+      const seenDutyMembers = new Set<string>();
+
+      for (const slot of normalizedDutySlots) {
+        for (const dutyMemberUid of slot.duty_member_uids) {
+          if (seenDutyMembers.has(dutyMemberUid)) {
+            return errorResponse(400, "INVALID_REQUEST", "Duty member UIDs must be unique across duty slots");
+          }
+
+          seenDutyMembers.add(dutyMemberUid);
+        }
+      }
+    }
+
     const existing = await getRoundById(payload.round_id);
     if (!existing) {
       return errorResponse(404, "ROUND_NOT_FOUND", "Round not found");
@@ -118,8 +155,12 @@ export async function PATCH(request: NextRequest) {
       label: payload.label,
       scheduled_at: payload.scheduled_at ? new Date(payload.scheduled_at) : undefined,
       venue_or_link: payload.venue_or_link,
-      is_final_round: payload.is_final_round
+      is_final_round: payload.is_final_round,
+      duty_slots: normalizedDutySlots
     });
+
+    const dutySlotCount = normalizedDutySlots?.length;
+    const dutyMemberCount = normalizedDutySlots?.reduce((count, slot) => count + slot.duty_member_uids.length, 0);
 
     await createActivityLog({
       actor_uid: auth.uid,
@@ -133,7 +174,9 @@ export async function PATCH(request: NextRequest) {
       metadata: {
         company_id: updated.company_id,
         round_type: updated.round_type,
-        is_final_round: updated.is_final_round
+        is_final_round: updated.is_final_round,
+        ...(dutySlotCount !== undefined ? { duty_slot_count: dutySlotCount } : {}),
+        ...(dutyMemberCount !== undefined ? { duty_member_count: dutyMemberCount } : {})
       }
     });
 
